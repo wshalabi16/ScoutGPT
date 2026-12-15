@@ -1,9 +1,34 @@
 # ScoutGPT
 
-Scouting-data preparation and a small Next.js/PostgreSQL API over StatsBomb open
-data. The current dataset is the 2018 World Cup (competition 43, season 3).
-The ingestion CLI builds statistics, playing-time records and style embeddings;
-the chat and model tool-calling interface is still to be implemented.
+A scouting assistant over StatsBomb open data for the 2018 World Cup
+(competition 43, season 3). A Python ingest builds statistics, playing-time records
+and style embeddings in PostgreSQL + pgvector; a Next.js chat app answers questions
+with an LLM that calls two tools and shows each call next to its answer.
+
+## Chat
+
+```powershell
+cd web
+npm install
+npm run dev        # http://localhost:3000
+npm test           # Regression tests; set SCOUTGPT_TEST_DATABASE_URL=1 to include database tests
+```
+
+The app reads `OPENAI_API_KEY`, `READONLY_DATABASE_URL` and optional `CHAT_MODEL`
+(default `gpt-5.4-mini`) from the root `.env`; it never loads the admin `DATABASE_URL`.
+
+- **`queryStats`** runs one model-written SELECT for exact numbers and rankings. It is
+  checked to be a single SELECT without comments or write keywords, wrapped to return
+  at most 50 rows, and run as the `scout_readonly` role in a read-only transaction with
+  a 5-second statement timeout and client cancellation deadline. Session-changing
+  functions are rejected. The tool description carries the schema and rules.
+- **`findSimilarPlayers`** searches style profiles by a description (rewritten by the
+  model into profile vocabulary, with an optional position filter) or by a reference
+  player. Names are matched accent-insensitively (`unaccent`).
+
+Existing databases created before the chat need `db/migrations/004_unaccent.sql`.
+The web app and Docker image use Node.js 22 or newer. Stop cancels the model request,
+embedding request and any in-flight database tool; unfinished cards show Stopped.
 
 ## Style search
 
@@ -48,7 +73,8 @@ tables for the rollback test; they do not change project tables.
 ## Known retrieval limitations
 
 - Very short descriptions can match an unintended role. Use a full description
-  with a position filter; automatic question rewriting is not implemented yet.
+  with a position filter. The chat model is instructed to rewrite shorthand and
+  apply a role filter; the command-line search uses descriptions as entered.
 - Similarity returns a style shortlist. Use SQL for exact statistical rankings.
   Similar profiles can tie or have nearly identical scores.
 - Goalkeeper profiles cover distribution only, so goalkeeper results are coarse.

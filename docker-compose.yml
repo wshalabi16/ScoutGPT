@@ -23,8 +23,11 @@ services:
     ports:
       - "3000:3000"
     environment:
-      # Read-only connection used by the SQL query tool
-      DATABASE_URL: postgresql://scout_readonly:readonly@db:5432/scoutgpt
+      # The web app only ever connects as the read-only role.
+      READONLY_DATABASE_URL: postgresql://scout_readonly:readonly@db:5432/scoutgpt
+      # Taken from the root .env, which docker compose reads automatically.
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      CHAT_MODEL: ${CHAT_MODEL:-gpt-5.4-mini}
     depends_on:
       db:
         condition: service_healthy

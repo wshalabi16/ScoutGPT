@@ -1,6 +1,9 @@
 -- Enable pgvector
 CREATE EXTENSION IF NOT EXISTS vector;
 
+-- Accent-insensitive name search ("Modric" finds "Luka Modrić")
+CREATE EXTENSION IF NOT EXISTS unaccent;
+
 -- Wyscout-style progression: reduce distance to goal by 30/15/10 METRES
 -- within the own half / across halves / within the opponent's half.
 -- Map StatsBomb's normalized 120x80 coordinates to an assumed 105x68 metre

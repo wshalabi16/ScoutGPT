@@ -1,10 +1,12 @@
-FROM node:20-alpine AS base
+FROM node:22-alpine AS base
 
 # Install dependencies
 FROM base AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci
+# The lock file is written by npm 11; the npm 10 bundled with node:22 rejects it
+# (it expects optional WebAssembly peer packages npm 11 leaves out).
+RUN npm install -g npm@11.6.2 && npm ci
 
 # Build
 FROM base AS builder

@@ -1,26 +1,83 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --background: #f6f7f6;
+  --surface: #ffffff;
+  --surface-2: #f0f2f1;
+  --foreground: #16181a;
+  --muted: #5b646d;
+  --border: #dde2df;
+  --accent: #1d7348;
+  --accent-soft: #e3f1e9;
+  --danger: #b42318;
+  --danger-soft: #fdecea;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --background: #0d0f0e;
+    --surface: #151817;
+    --surface-2: #1c201e;
+    --foreground: #e7ebe8;
+    --muted: #97a19b;
+    --border: #2a302d;
+    --accent: #4cc38a;
+    --accent-soft: #15291f;
+    --danger: #f97066;
+    --danger-soft: #2b1614;
   }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans), system-ui, sans-serif;
 }
+
+/* Markdown answers from the model. */
+.answer > :first-child { margin-top: 0; }
+.answer > :last-child { margin-bottom: 0; }
+.answer p { margin: 0.6rem 0; line-height: 1.6; }
+.answer strong { font-weight: 600; }
+.answer ul, .answer ol { margin: 0.6rem 0; padding-left: 1.4rem; }
+.answer ul { list-style: disc; }
+.answer ol { list-style: decimal; }
+.answer li { margin: 0.2rem 0; }
+.answer code {
+  font-family: var(--font-mono), monospace;
+  font-size: 0.85em;
+  background: var(--surface-2);
+  padding: 0.1rem 0.3rem;
+  border-radius: 4px;
+}
+.answer .table-wrap {
+  overflow-x: auto;
+  margin: 0.75rem 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.answer table { border-collapse: collapse; font-size: 0.875rem; min-width: 100%; }
+.answer th, .answer td {
+  padding: 0.45rem 0.7rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.answer th { background: var(--surface-2); font-weight: 600; }
+.answer tr:last-child td { border-bottom: none; }
