@@ -364,7 +364,8 @@ def aggregate_player_stats(conn: psycopg.Connection, competition_id: int, season
                  shots, shots_on_target, goals, xg,
                  passes_attempted, passes_completed, key_passes,
                  dribbles_attempted, dribbles_completed,
-                 pressures, tackles, interceptions)
+                 pressures, tackles, interceptions,
+                 progressive_passes, progressive_carries)
             SELECT
                 e.player_id,
                 e.match_id,
@@ -424,7 +425,25 @@ def aggregate_player_stats(conn: psycopg.Connection, competition_id: int, season
                       AND e.extra->>'duel_type' = 'Tackle'
                 ) AS tackles,
 
-                COUNT(*) FILTER (WHERE e.type = 'Interception') AS interceptions
+                COUNT(*) FILTER (WHERE e.type = 'Interception') AS interceptions,
+
+                -- is_progressive() is defined in db/schema.sql. Set pieces are excluded.
+                COUNT(*) FILTER (
+                    WHERE e.type = 'Pass'
+                      AND e.extra->>'pass_outcome' IS NULL
+                      AND COALESCE(e.extra->>'pass_type', '')
+                          NOT IN ('Corner', 'Free Kick', 'Goal Kick', 'Kick Off', 'Throw-in')
+                      AND is_progressive(e.location_x, e.location_y,
+                                         (e.extra->'pass_end_location'->>0)::numeric,
+                                         (e.extra->'pass_end_location'->>1)::numeric)
+                ) AS progressive_passes,
+
+                COUNT(*) FILTER (
+                    WHERE e.type = 'Carry'
+                      AND is_progressive(e.location_x, e.location_y,
+                                         (e.extra->'carry_end_location'->>0)::numeric,
+                                         (e.extra->'carry_end_location'->>1)::numeric)
+                ) AS progressive_carries
 
             FROM events e
             JOIN matches m ON m.match_id = e.match_id
@@ -444,7 +463,9 @@ def aggregate_player_stats(conn: psycopg.Connection, competition_id: int, season
                 dribbles_completed = EXCLUDED.dribbles_completed,
                 pressures          = EXCLUDED.pressures,
                 tackles            = EXCLUDED.tackles,
-                interceptions      = EXCLUDED.interceptions
+                interceptions      = EXCLUDED.interceptions,
+                progressive_passes  = EXCLUDED.progressive_passes,
+                progressive_carries = EXCLUDED.progressive_carries
             """,
             (competition_id, season_id),
         )
@@ -458,7 +479,8 @@ def aggregate_player_stats(conn: psycopg.Connection, competition_id: int, season
                  matches_played, minutes_played, shots, shots_on_target, goals, xg,
                  passes_attempted, passes_completed, key_passes,
                  dribbles_attempted, dribbles_completed,
-                 pressures, tackles, interceptions)
+                 pressures, tackles, interceptions,
+                 progressive_passes, progressive_carries)
             SELECT
                 pms.player_id,
                 m.competition_id,
@@ -477,7 +499,9 @@ def aggregate_player_stats(conn: psycopg.Connection, competition_id: int, season
                 SUM(pms.dribbles_completed)      AS dribbles_completed,
                 SUM(pms.pressures)               AS pressures,
                 SUM(pms.tackles)                 AS tackles,
-                SUM(pms.interceptions)           AS interceptions
+                SUM(pms.interceptions)           AS interceptions,
+                SUM(pms.progressive_passes)      AS progressive_passes,
+                SUM(pms.progressive_carries)     AS progressive_carries
             FROM player_match_stats pms
             JOIN matches m ON m.match_id = pms.match_id
             WHERE m.competition_id = %s AND m.season_id = %s
@@ -496,9 +520,50 @@ def aggregate_player_stats(conn: psycopg.Connection, competition_id: int, season
                 dribbles_completed = EXCLUDED.dribbles_completed,
                 pressures          = EXCLUDED.pressures,
                 tackles            = EXCLUDED.tackles,
-                interceptions      = EXCLUDED.interceptions
+                interceptions      = EXCLUDED.interceptions,
+                progressive_passes  = EXCLUDED.progressive_passes,
+                progressive_carries = EXCLUDED.progressive_carries
             """,
             (competition_id, season_id),
+        )
+
+        # Primary position = the position recorded on most of the player's events.
+        cur.execute(
+            """
+            WITH pos AS (
+                SELECT DISTINCT ON (e.player_id)
+                       e.player_id, e.extra->>'position' AS position
+                FROM events e
+                JOIN matches m ON m.match_id = e.match_id
+                WHERE m.competition_id = %(comp)s AND m.season_id = %(season)s
+                  AND e.player_id IS NOT NULL
+                  AND e.extra ? 'position'
+                GROUP BY e.player_id, e.extra->>'position'
+                ORDER BY e.player_id, COUNT(*) DESC, e.extra->>'position'
+            )
+            UPDATE player_tournament_stats s
+            SET primary_position = pos.position,
+                position_group = CASE
+                    WHEN pos.position = 'Goalkeeper' THEN 'Goalkeeper'
+                    WHEN pos.position IN ('Center Back', 'Left Center Back', 'Right Center Back')
+                        THEN 'Centre-back'
+                    WHEN pos.position IN ('Left Back', 'Right Back', 'Left Wing Back', 'Right Wing Back')
+                        THEN 'Full-back'
+                    WHEN pos.position LIKE '%%Defensive Midfield' THEN 'Defensive midfielder'
+                    WHEN pos.position IN ('Center Midfield', 'Left Center Midfield', 'Right Center Midfield')
+                        THEN 'Central midfielder'
+                    WHEN pos.position LIKE '%%Attacking Midfield' THEN 'Attacking midfielder'
+                    WHEN pos.position IN ('Left Wing', 'Right Wing', 'Left Midfield', 'Right Midfield')
+                        THEN 'Winger'
+                    WHEN pos.position IN ('Center Forward', 'Left Center Forward',
+                                          'Right Center Forward', 'Secondary Striker')
+                        THEN 'Striker'
+                END
+            FROM pos
+            WHERE s.player_id = pos.player_id
+              AND s.competition_id = %(comp)s AND s.season_id = %(season)s
+            """,
+            {"comp": competition_id, "season": season_id},
         )
     conn.commit()
 
