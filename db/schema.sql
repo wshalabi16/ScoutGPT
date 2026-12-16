@@ -184,7 +184,11 @@ BEGIN
     END IF;
 END $$;
 
-GRANT CONNECT ON DATABASE scoutgpt TO scout_readonly;
+-- Whatever the database is called (hosted Postgres defaults differ, e.g. Neon's neondb).
+DO $$
+BEGIN
+    EXECUTE format('GRANT CONNECT ON DATABASE %I TO scout_readonly', current_database());
+END $$;
 GRANT USAGE ON SCHEMA public TO scout_readonly;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO scout_readonly;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO scout_readonly;
@@ -287,4 +291,10 @@ CREATE POLICY scoped_read ON teams FOR SELECT TO scout_readonly
 -- Only the server's SET LOCAL may choose a scope: SQL-executing functions such as
 -- query_to_xml() could otherwise call set_config() mid-query (migration 007).
 -- Execute is granted to PUBLIC by default, so it must be revoked there, not just from the role.
+-- Hosts without a real superuser (e.g. Neon) cannot revoke built-in functions; deploy_snapshot.sh
+-- then passes -v skip_set_config_revoke=1 and the app's SQL function allowlist is the guard.
+\if :{?skip_set_config_revoke}
+\echo 'Skipping the set_config revoke: this host does not allow it (see db/deploy_snapshot.sh).'
+\else
 REVOKE EXECUTE ON FUNCTION pg_catalog.set_config(text, text, boolean) FROM PUBLIC, scout_readonly;
+\endif
