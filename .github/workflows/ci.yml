@@ -57,6 +57,8 @@ jobs:
       - run: npm install -g npm@11.6.2
       - run: npm ci
       - run: npm run lint
+      # LayoutProps/PageProps are generated into .next/types; a fresh checkout has none until a build or typegen.
+      - run: npx next typegen
       - run: npx tsc --noEmit
       - name: Unit tests (database tests skip)
         run: npm test
