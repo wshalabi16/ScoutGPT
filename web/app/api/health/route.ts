@@ -1,19 +1,22 @@
 import { connection } from "next/server";
 import sql from "@/lib/db";
+import { hasEventsTable, loadTournaments } from "@/lib/tournaments";
 
 export async function GET() {
   await connection();
 
   try {
     const [info] = await sql`
-      SELECT
-        current_user AS db_user,
-        (SELECT extversion FROM pg_extension WHERE extname = 'vector') AS pgvector_version,
-        (SELECT COUNT(*)::int FROM matches) AS matches,
-        (SELECT COUNT(*)::int FROM events)  AS events,
-        (SELECT COUNT(*)::int FROM players) AS players
+      SELECT current_user AS db_user,
+             (SELECT extversion FROM pg_extension WHERE extname = 'vector') AS pgvector_version
     `;
-    return Response.json({ status: "ok", ...info });
+    const [tournaments, hasEvents] = await Promise.all([loadTournaments(), hasEventsTable()]);
+    return Response.json({
+      status: "ok",
+      ...info,
+      has_events: hasEvents,
+      tournaments: tournaments.map((t) => ({ key: t.key, label: t.label, matches: t.matches })),
+    });
   } catch (err) {
     return Response.json(
       { status: "error", message: (err as Error).message },

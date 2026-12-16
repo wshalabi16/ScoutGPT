@@ -25,6 +25,9 @@ def database(monkeypatch, results):
     cursor = Cursor(results)
 
     class Connection:
+        def __init__(self, scope):
+            cursor.scope = scope
+
         def __enter__(self):
             return self
 
@@ -47,6 +50,7 @@ def test_style_search_scopes_the_tournament_and_normalizes_roles(monkeypatch):
     assert "pp.season_id = %(season)s" in sql
     assert params["competition"] == 43 and params["season"] == 106
     assert params["positions"] == ["Striker"]
+    assert cur.scope == "43:106"
 
 
 def test_like_search_needs_no_embedding_call_and_scopes_both_queries(monkeypatch):
@@ -85,7 +89,7 @@ def test_name_wildcards_are_treated_literally(monkeypatch):
     ("style", None, 5, ["not a role"]),
 ])
 def test_bad_inputs_fail_before_connecting_or_calling_openai(monkeypatch, query, like, k, positions):
-    monkeypatch.setattr(search, "get_conn", lambda: pytest.fail("Unexpected database connection"))
+    monkeypatch.setattr(search, "get_conn", lambda scope: pytest.fail("Unexpected database connection"))
     monkeypatch.setattr(search, "embed_texts", lambda texts: pytest.fail("Unexpected API call"))
     with pytest.raises(ValueError):
         search.search(query, like, k, positions)
@@ -97,7 +101,8 @@ def test_search_uses_readonly_url_and_readonly_transactions(monkeypatch):
     monkeypatch.setenv("READONLY_DATABASE_URL", "postgresql://reader:example@localhost/db")
     calls = []
     monkeypatch.setattr(search.psycopg, "connect", lambda url, **kwargs: calls.append((url, kwargs)))
-    search.get_conn()
+    search.get_conn("43:3")
     assert calls[0][0] == "postgresql://reader:example@localhost/db"
     assert "default_transaction_read_only=on" in calls[0][1]["options"]
     assert "statement_timeout=5000" in calls[0][1]["options"]
+    assert "scoutgpt.scope=43:3" in calls[0][1]["options"]

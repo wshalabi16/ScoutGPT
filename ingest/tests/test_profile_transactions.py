@@ -2,6 +2,7 @@ import os
 
 import psycopg
 import pytest
+from psycopg import sql
 
 import embeddings
 
@@ -12,6 +13,15 @@ def test_failed_profile_insert_preserves_old_profiles_on_autocommit(monkeypatch)
         pytest.skip("Set SCOUTGPT_TEST_DATABASE_URL for the temporary-table transaction test.")
     # Only session-local temporary tables are written. Public tables are read.
     with psycopg.connect(url, autocommit=True) as conn:
+        # The read-only role now needs a scope even for fixture reads; otherwise
+        # RLS returns no players and silently skips this rollback regression.
+        # Session-level SET: under autocommit, SET LOCAL would expire immediately.
+        tournament = conn.execute(
+            "SELECT competition_id, season_id FROM public.tournaments ORDER BY last_match_date DESC LIMIT 1"
+        ).fetchone()
+        if not tournament:
+            pytest.skip("This integration fixture needs one ready tournament.")
+        conn.execute(sql.SQL("SET scoutgpt.scope = {}").format(sql.Literal(f"{tournament[0]}:{tournament[1]}")))
         row = conn.execute(
             "SELECT player_id, competition_id, season_id FROM public.player_tournament_stats "
             "WHERE minutes_played >= 180 AND position_group IS NOT NULL LIMIT 1"

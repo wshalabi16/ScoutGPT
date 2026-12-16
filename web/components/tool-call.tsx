@@ -2,9 +2,16 @@
 
 import type { InferUITools, ToolUIPart } from "ai";
 import type { ReactNode } from "react";
-import type { tools } from "@/lib/tools";
+import type { ReferenceChoice } from "@/lib/similar-players";
+import type { ScoutTools } from "@/lib/tools";
 
-export type ScoutToolPart = ToolUIPart<InferUITools<typeof tools>>;
+export type ScoutToolPart = ToolUIPart<InferUITools<ScoutTools>>;
+
+const CHOICE_NOTE: Record<ReferenceChoice, string> = {
+  requested: "requested profile",
+  only: "only profile in scope",
+  latest: "most recent of several profiles",
+};
 type SqlPart = Extract<ScoutToolPart, { type: "tool-queryStats" }>;
 type SearchPart = Extract<ScoutToolPart, { type: "tool-findSimilarPlayers" }>;
 
@@ -104,15 +111,16 @@ function SearchBody({ part }: { part: SearchPart }) {
         <>
           {part.output.reference && (
             <p className="text-xs text-muted">
-              Reference: {part.output.reference.name} ({part.output.reference.team},{" "}
-              {part.output.reference.position}, {part.output.reference.minutes} min)
+              Reference: {part.output.reference.name}, {part.output.reference.tournament} ({part.output.reference.team},{" "}
+              {part.output.reference.position}, {part.output.reference.minutes} min;{" "}
+              {CHOICE_NOTE[part.output.reference.choice]})
             </p>
           )}
           <ResultTable
-            columns={["player", "team", "position", "minutes", "similarity"]}
-            rows={part.output.players.map((p) => [p.name, p.team, p.position, p.minutes, p.similarity.toFixed(3)])}
+            columns={["player", "team", "tournament", "position", "minutes", "similarity"]}
+            rows={part.output.players.map((p) => [p.name, p.team, p.tournament, p.position, p.minutes, p.similarity.toFixed(3)])}
             titles={part.output.players.map((p) => p.profile)}
-            note="Similarity is a style shortlist, not a ranking. Hover a row to see the profile."
+            note="Similarity is a style shortlist relative to each tournament's players, not a ranking. Hover a row to see the profile."
           />
         </>
       )}

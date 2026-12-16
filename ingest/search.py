@@ -21,15 +21,18 @@ DEFAULT_COMPETITION = 43
 DEFAULT_SEASON = 3
 
 
-def get_conn():
-    """Search uses the read-only URL, independently of the ingest credentials."""
+def get_conn(scope: str):
+    """
+    Search uses the read-only URL, independently of the ingest credentials. Row-level
+    security shows that role only the tournament(s) in `scope` ('<competition>:<season>').
+    """
     load_dotenv(Path(__file__).resolve().parent.parent / ".env")
     url = os.environ.get("READONLY_DATABASE_URL") or (
         "postgresql://scout_readonly:readonly@localhost:5432/scoutgpt"
     )
     return psycopg.connect(
         url, connect_timeout=10,
-        options="-c default_transaction_read_only=on -c statement_timeout=5000",
+        options=f"-c default_transaction_read_only=on -c statement_timeout=5000 -c scoutgpt.scope={scope}",
     )
 
 
@@ -82,7 +85,7 @@ def search(
         raise ValueError("Competition and season IDs must be positive.")
     positions = list(dict.fromkeys(normalize_position(p) for p in positions)) if positions else None
     params = {"competition": competition_id, "season": season_id}
-    with get_conn() as conn, conn.cursor() as cur:
+    with get_conn(f"{competition_id}:{season_id}") as conn, conn.cursor() as cur:
         exclude = -1
         if like:
             # Treat the input as a literal name fragment, not a SQL LIKE pattern.

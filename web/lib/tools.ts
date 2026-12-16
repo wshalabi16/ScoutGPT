@@ -1,14 +1,38 @@
 import { tool } from "ai";
 import { z } from "zod";
-import { findSimilarPlayers, MAX_SIMILAR, POSITION_GROUPS } from "./similar-players";
+import { tournamentsInScope, type Scope, type Tournament } from "./scope";
+import { findSimilarPlayers, MAX_SIMILAR, PlayerLookupError, POSITION_GROUPS } from "./similar-players";
 import { MAX_ROWS, runStatsQuery } from "./stats-query";
 
-const SCHEMA = `
-Dataset: StatsBomb open data, FIFA World Cup 2018 only (competition_id 43, season_id 3): 64 matches, 32 national teams, 604 players.
+export type ToolContext = {
+  scope: Scope;
+  tournaments: Tournament[]; // all ready tournaments
+  stages: string[];          // match stages present in the scope
+  hasEvents: boolean;
+};
+
+function describeTournaments(list: Tournament[]) {
+  return list
+    .map((t) => `- ${t.key}: ${t.label} (${t.matches} matches, ${t.firstMatchDate} to ${t.lastMatchDate})`)
+    .join("\n");
+}
+
+function schemaDescription({ scope, tournaments, stages, hasEvents }: ToolContext) {
+  const inScope = tournamentsInScope(scope, tournaments);
+  const scopeRules = scope.kind === "tournament"
+    ? `The database returns only rows from ${scope.label}, so every table below is already limited to it.`
+    : `The database returns only rows from these ${inScope.length} tournaments. player_tournament_stats has one row per player PER TOURNAMENT:
+  label or group results by tournament (join tournaments on competition_id and season_id), and never add stats up
+  across tournaments unless the user explicitly asks for combined totals.`;
+
+  return `
+Scope: ${scope.label}. ${scopeRules}
+Tournaments in scope (key = competition_id:season_id):
+${describeTournaments(inScope)}
 
 Tables:
-- player_tournament_stats: ONE ROW PER PLAYER for the whole tournament. Prefer this table.
-  player_id, team_id, matches_played, minutes_played (real playing time incl. stoppage, excl. penalty shootouts),
+- player_tournament_stats: one row per player per tournament. Prefer this table.
+  player_id, competition_id, season_id, team_id, matches_played, minutes_played (real playing time incl. stoppage, excl. penalty shootouts),
   shots, shots_on_target, goals (excl. shootout penalties and own goals), xg (StatsBomb expected goals, excl. shootouts),
   passes_attempted, passes_completed, key_passes (passes leading directly to a shot),
   dribbles_attempted, dribbles_completed, pressures, tackles (tackle attempts, incl. unsuccessful), interceptions,
@@ -17,13 +41,14 @@ Tables:
   primary_position (StatsBomb name, e.g. 'Left Center Back'),
   position_group (one of: ${POSITION_GROUPS.join(", ")}).
 - player_match_stats: one row per player per match: player_id, match_id, team_id, minutes_played and the same counting stats (no position columns).
+- tournaments: competition_id, season_id, label (e.g. 'FIFA World Cup 2022'), gender, matches, first_match_date, last_match_date.
 - players: player_id, player_name (full names with accents, e.g. 'Lionel Andrés Messi Cuccittini', 'Luka Modrić'). nickname and country are always NULL; use teams for nationality.
 - teams: team_id, team_name (national teams, e.g. 'France', 'South Korea').
-- matches: match_id, match_date, home_team_id, away_team_id, home_score, away_score (excl. shootouts),
-  stage ('Group Stage', 'Round of 16', 'Quarter-finals', 'Semi-finals', '3rd Place Final', 'Final').
-- events: raw StatsBomb events (227k rows). Use only when the stats tables cannot answer, and always filter by match_id or player_id.
+- matches: match_id, competition_id, season_id, match_date, home_team_id, away_team_id, home_score, away_score (excl. shootouts),
+  stage (values in scope: ${stages.map((s) => `'${s}'`).join(", ")}).${hasEvents ? `
+- events: raw StatsBomb events. Use only when the stats tables cannot answer, and always filter by match_id or player_id.
   match_id, period (5 = penalty shootout), minute, type (e.g. 'Pass', 'Shot', 'Own Goal For'), player_id, team_id,
-  location_x, location_y (120x80 pitch, attacking toward x = 120), extra JSONB (e.g. extra->>'shot_outcome').
+  location_x, location_y (120x80 pitch, attacking toward x = 120), extra JSONB (e.g. extra->>'shot_outcome').` : ""}
 
 Rules:
 - Find players by name with unaccent(p.player_name) ILIKE unaccent('%surname%').
@@ -33,7 +58,9 @@ Rules:
 - Filter the eight broad roles using position_group, e.g. position_group = 'Centre-back'.
   primary_position contains raw StatsBomb labels such as 'Left Center Back', not the broad role names.
 - Return names (join players/teams), not just IDs. Never select player_profiles.embedding.
+- Use reporting aggregates, math, text and JSON functions. Functions that execute SQL strings are unavailable.
 `.trim();
+}
 
 // Keep in sync with METRICS in ingest/embeddings.py: profiles are written in exactly these phrases.
 const PROFILE_PHRASES = [
@@ -49,30 +76,56 @@ const PROFILE_PHRASES = [
   "frequently attempts tackles and interceptions / makes few tackles and interceptions",
 ];
 
-export const tools = {
-  queryStats: tool({
-    description: `Run ONE read-only PostgreSQL SELECT for exact numbers, rankings, comparisons and filters. At most ${MAX_ROWS} rows are returned.\n\n${SCHEMA}`,
-    inputSchema: z.object({
-      sql: z.string().describe("A single SELECT (or WITH ... SELECT) statement. No semicolons or comments."),
+export function makeTools(context: ToolContext) {
+  const { scope, tournaments } = context;
+  const inScope = tournamentsInScope(scope, tournaments);
+
+  return {
+    queryStats: tool({
+      description: `Run ONE read-only PostgreSQL SELECT for exact numbers, rankings, comparisons and filters. At most ${MAX_ROWS} rows are returned.\n\n${schemaDescription(context)}`,
+      inputSchema: z.object({
+        sql: z.string().describe("A single SELECT (or WITH ... SELECT) statement. No semicolons or comments."),
+      }),
+      execute: ({ sql }, { abortSignal }) => runStatsQuery(sql, scope.key, abortSignal),
     }),
-    execute: ({ sql }, { abortSignal }) => runStatsQuery(sql, abortSignal),
-  }),
 
-  findSimilarPlayers: tool({
-    description: `Find players by playing STYLE using vector similarity over text profiles. Use for "players like X" and style requests ("a ball-playing centre-back"). It returns a style shortlist, not a ranking: use queryStats for exact numbers.
+    findSimilarPlayers: tool({
+      description: `Find players by playing STYLE using vector similarity over text profiles. Use for "players like X" and style requests ("a ball-playing centre-back"). It returns a style shortlist, not a ranking: use queryStats for exact numbers.
 
-Profiles exist only for players with at least 180 minutes. Each profile ranks the player's per-90 stats against the same position group, using only these phrases (high / low):
+Searches ${scope.label} only. Profiles exist for players with at least 180 minutes in a tournament. Each profile ranks the player's per-90 stats against the same position group IN THE SAME TOURNAMENT, using only these phrases (high / low):
 ${PROFILE_PHRASES.map((p) => `- ${p}`).join("\n")}
+
+Because profiles are relative to each tournament's own players, a match across tournaments means a similar style relative to their peers, not the same absolute level, and not improvement or decline over time. Say so when comparing across tournaments.
 
 Give EITHER similarTo OR description, and set the other to null.
 Do not pass the user's shorthand as the description: rewrite it with the phrases above, and set positions whenever a role is implied.
-Example: "high-pressing forward" -> description "presses opponents intensely without the ball", positions ["Striker", "Winger"].`,
-    inputSchema: z.object({
-      description: z.string().nullable().describe("Style description written with the profile phrases, or null."),
-      similarTo: z.string().nullable().describe("Name of a player to find similar players to, or null."),
-      positions: z.array(z.enum(POSITION_GROUPS)).nullable().describe("Restrict to these position groups, or null for any."),
-      limit: z.number().int().nullable().describe(`Number of players to return, 1-${MAX_SIMILAR}. Null for 5.`),
+Example: "high-pressing forward" -> description "presses opponents intensely without the ball", positions ["Striker", "Winger"].
+A player can have profiles in several tournaments. With similarTo, set referenceTournament to a key below to choose which; otherwise
+their only profile in scope, or their most recent one, is used. The result reports which; tell the user.
+Results list each player once, labelled with the tournament of their closest profile.${scope.kind === "all" ? `
+Set resultTournaments to limit results to some tournaments, e.g. "players at <tournament B> like X at <tournament A>"
+-> similarTo X, referenceTournament <key of A>, resultTournaments [<key of B>].` : ""}
+Tournament keys in scope:
+${describeTournaments(inScope)}`,
+      inputSchema: z.object({
+        description: z.string().nullable().describe("Style description written with the profile phrases, or null."),
+        similarTo: z.string().nullable().describe("Name of a player to find similar players to, or null."),
+        referenceTournament: z.string().nullable().describe("Tournament key (competition_id:season_id) of the similarTo player's profile, or null."),
+        resultTournaments: z.array(z.string()).nullable().describe("Only return players from these tournament keys, or null for the whole scope."),
+        positions: z.array(z.enum(POSITION_GROUPS)).nullable().describe("Restrict to these position groups, or null for any."),
+        limit: z.number().int().nullable().describe(`Number of players to return, 1-${MAX_SIMILAR}. Null for 5.`),
+      }),
+      execute: async (input, { abortSignal }) => {
+        const keys = inScope.map((t) => t.key);
+        const unknown = [input.referenceTournament, ...(input.resultTournaments ?? [])]
+          .filter((key): key is string => Boolean(key) && !keys.includes(key!.trim()));
+        if (unknown.length) {
+          throw new PlayerLookupError(`Not a tournament key in this scope: ${unknown.join(", ")}. Keys in scope: ${keys.join(", ")}.`);
+        }
+        return findSimilarPlayers(input, scope, abortSignal);
+      },
     }),
-    execute: (input, { abortSignal }) => findSimilarPlayers(input, abortSignal),
-  }),
-};
+  };
+}
+
+export type ScoutTools = ReturnType<typeof makeTools>;

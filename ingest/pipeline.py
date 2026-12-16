@@ -12,7 +12,8 @@ statsbombpy.sb.events() returns a flattened DataFrame:
   - location   → Python list [x, y] or NaN when absent
 
 Usage as a CLI:
-  python pipeline.py --competition_id 43 --season_id 3   # 2018 World Cup
+  python pipeline.py --competition_id 43 --season_id 3   # one tournament (2018 World Cup)
+  python pipeline.py --all --gender male                 # every men's tournament in TOURNAMENTS
 """
 
 import argparse
@@ -35,6 +36,22 @@ load_dotenv()  # must run before any os.environ reads, including embeddings.py
 warnings.filterwarnings("ignore", message="credentials were not supplied")
 
 DATABASE_URL = os.environ["DATABASE_URL"]
+
+# Every complete international tournament in StatsBomb open data: all matches, every team's
+# full run. Older World Cups (1958-1990) and recent club seasons are partial and excluded.
+TOURNAMENTS = [
+    # (competition_id, season_id, gender, name)
+    (43, 3, "male", "FIFA World Cup 2018"),
+    (55, 43, "male", "UEFA Euro 2020"),
+    (43, 106, "male", "FIFA World Cup 2022"),
+    (1267, 107, "male", "African Cup of Nations 2023"),
+    (55, 282, "male", "UEFA Euro 2024"),
+    (223, 282, "male", "Copa America 2024"),
+    (72, 30, "female", "Women's World Cup 2019"),
+    (53, 106, "female", "UEFA Women's Euro 2022"),
+    (72, 107, "female", "Women's World Cup 2023"),
+    (53, 315, "female", "UEFA Women's Euro 2025"),
+]
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -109,11 +126,19 @@ def load_competition(conn: psycopg.Connection, competition_id: int, season_id: i
     with conn.cursor() as cur:
         cur.execute(
             """
-            INSERT INTO competitions (competition_id, competition_name, country_name)
-            VALUES (%s, %s, %s)
-            ON CONFLICT (competition_id) DO NOTHING
+            INSERT INTO competitions
+                (competition_id, competition_name, country_name, competition_gender, is_international)
+            VALUES (%s, %s, %s, %s, %s)
+            ON CONFLICT (competition_id) DO UPDATE SET
+                competition_name   = EXCLUDED.competition_name,
+                country_name       = EXCLUDED.country_name,
+                competition_gender = EXCLUDED.competition_gender,
+                is_international   = EXCLUDED.is_international
             """,
-            (int(r["competition_id"]), r["competition_name"], r["country_name"]),
+            (
+                int(r["competition_id"]), r["competition_name"], r["country_name"],
+                r["competition_gender"], bool(r["competition_international"]),
+            ),
         )
         cur.execute(
             """
@@ -472,6 +497,27 @@ def aggregate_player_stats(conn: psycopg.Connection, competition_id: int, season
 
         _upsert_minutes(cur, competition_id, season_id)
 
+        # player_tournament_stats has one row per player per tournament; a player with two
+        # teams (possible in club seasons) would otherwise fail as a primary-key conflict.
+        cur.execute(
+            """
+            SELECT pms.player_id, array_agg(DISTINCT pms.team_id)
+            FROM player_match_stats pms
+            JOIN matches m ON m.match_id = pms.match_id
+            WHERE m.competition_id = %s AND m.season_id = %s
+            GROUP BY pms.player_id
+            HAVING COUNT(DISTINCT pms.team_id) > 1
+            LIMIT 5
+            """,
+            (competition_id, season_id),
+        )
+        multi_team = cur.fetchall()
+        if multi_team:
+            raise ValueError(
+                f"Players with more than one team in {competition_id}/{season_id} "
+                f"(player_id, team_ids): {multi_team}. Tournament totals assume one team per player."
+            )
+
         cur.execute(
             """
             INSERT INTO player_tournament_stats
@@ -581,48 +627,110 @@ def run_ingest(
 ) -> dict:
     print("Connecting to database…")
     conn = get_conn()
+    status_started = False
+    try:
+        print("Loading competition metadata…")
+        load_competition(conn, competition_id, season_id)
 
-    print("Loading competition metadata…")
-    load_competition(conn, competition_id, season_id)
+        print("Loading matches…")
+        matches = load_matches(conn, competition_id, season_id)
+        expected = len(matches)
+        print(f"  {expected} matches found.")
+        _set_load_status(conn, competition_id, season_id, "loading", expected)
+        status_started = True
+        if max_matches is not None:
+            matches = matches[:max_matches]
+            print(f"  Limiting event load to {len(matches)} match(es).")
 
-    print("Loading matches…")
-    matches = load_matches(conn, competition_id, season_id)
-    print(f"  {len(matches)} matches found.")
-    if max_matches is not None:
-        matches = matches[:max_matches]
-        print(f"  Limiting event load to {len(matches)} match(es).")
+        print("Loading events (this takes a few minutes)…")
+        for m in tqdm(matches):
+            load_events_for_match(conn, m["match_id"])
 
-    print("Loading events (this takes a few minutes)…")
-    for m in tqdm(matches):
-        load_events_for_match(conn, m["match_id"])
+        print("Aggregating player stats…")
+        aggregate_player_stats(conn, competition_id, season_id)
 
-    print("Aggregating player stats…")
-    aggregate_player_stats(conn, competition_id, season_id)
+        if embed:
+            from embeddings import generate_profiles_and_embed
+            print("Generating embeddings…")
+            generate_profiles_and_embed(conn, competition_id, season_id)
 
-    if embed:
-        from embeddings import generate_profiles_and_embed
-        print("Generating embeddings…")
-        generate_profiles_and_embed(conn, competition_id, season_id)
+        loaded = _count_loaded_matches(conn, competition_id, season_id)
+        status = "ready" if embed and max_matches is None and loaded == expected else "partial"
+        _set_load_status(conn, competition_id, season_id, status, expected, loaded)
+        print(f"Status: {status} ({loaded}/{expected} matches with events).")
+        return {
+            "competition_id": competition_id,
+            "season_id": season_id,
+            "matches_loaded": loaded,
+            "matches_expected": expected,
+            "status": status,
+        }
+    except BaseException:
+        conn.rollback()
+        if status_started:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE tournament_loads SET status = 'failed', updated_at = NOW() "
+                    "WHERE competition_id = %s AND season_id = %s",
+                    (competition_id, season_id),
+                )
+            conn.commit()
+        raise
+    finally:
+        conn.close()
 
-    conn.close()
-    return {
-        "competition_id": competition_id,
-        "season_id": season_id,
-        "matches_loaded": len(matches),
-        "status": "ok",
-    }
+
+def _count_loaded_matches(conn: psycopg.Connection, competition_id: int, season_id: int) -> int:
+    """Matches that actually have events, not just match metadata."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT COUNT(*) FROM matches m
+            WHERE m.competition_id = %s AND m.season_id = %s
+              AND EXISTS (SELECT 1 FROM events e WHERE e.match_id = m.match_id)
+            """,
+            (competition_id, season_id),
+        )
+        return cur.fetchone()[0]
+
+
+def _set_load_status(conn, competition_id, season_id, status, expected, loaded=0):
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO tournament_loads
+                (competition_id, season_id, matches_expected, matches_loaded, status)
+            VALUES (%s, %s, %s, %s, %s)
+            ON CONFLICT (competition_id, season_id) DO UPDATE SET
+                matches_expected = EXCLUDED.matches_expected,
+                matches_loaded   = EXCLUDED.matches_loaded,
+                status           = EXCLUDED.status,
+                updated_at       = NOW()
+            """,
+            (competition_id, season_id, expected, loaded, status),
+        )
+    conn.commit()
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--competition_id", type=int, required=True)
-    parser.add_argument("--season_id", type=int, required=True)
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--competition_id", type=int)
+    target.add_argument("--all", action="store_true",
+                        help="load every tournament in TOURNAMENTS (optionally filtered by --gender)")
+    parser.add_argument("--season_id", type=int)
+    parser.add_argument("--gender", choices=["male", "female"])
     parser.add_argument("--no-embed", action="store_true")
     parser.add_argument("--max-matches", type=int, default=None)
     args = parser.parse_args()
-    run_ingest(
-        args.competition_id,
-        args.season_id,
-        embed=not args.no_embed,
-        max_matches=args.max_matches,
-    )
+
+    if args.all:
+        targets = [(c, s) for c, s, g, _ in TOURNAMENTS if args.gender in (None, g)]
+    elif args.season_id is None:
+        parser.error("--season_id is required with --competition_id")
+    else:
+        targets = [(args.competition_id, args.season_id)]
+
+    for competition_id, season_id in targets:
+        print(f"\n=== {competition_id}/{season_id} ===")
+        run_ingest(competition_id, season_id, embed=not args.no_embed, max_matches=args.max_matches)
