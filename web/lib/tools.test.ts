@@ -30,6 +30,13 @@ describe("tool descriptions", () => {
     expect(similar).toMatch(/not the same absolute level/);
   });
 
+  it("are strict, so the model cannot omit nullable inputs", () => {
+    // Without strict mode the model sometimes left out `description` and the call failed validation.
+    const tools = makeTools({ scope: parseScope("all:male", ready)!, tournaments: ready, stages: [], hasEvents: true });
+    expect(tools.queryStats.strict).toBe(true);
+    expect(tools.findSimilarPlayers.strict).toBe(true);
+  });
+
   it("use stage values from the data", () => {
     expect(descriptions("43:106").sql).toContain("'Final', 'Group Stage'");
   });

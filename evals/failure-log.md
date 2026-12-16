@@ -123,3 +123,15 @@ failed/empty queries followed by invented numbers, and abnormal stream finishes.
 - All ten tournaments/492 matches passed the export's raw-data checks. The 17 MB dump
   and checksum file are ready for the release setup; GitHub execution itself has
   not yet been tested. See `evals/README.md` for setup and rubric limitations.
+
+## 2026-12-16: first GitHub Actions run, 47/48
+
+- **Tool inputs were not strict** (`kroos-2018-to-euro2024`). The model sometimes omitted
+  `description` instead of sending `null`, the call failed schema validation, and in CI the
+  model fell back to SQL instead of retrying (locally it retried, so the case passed and hid
+  the problem). Reproduced in 3 of 5 local runs. Cause: the AI SDK sends OpenAI tools with
+  `strict: false` unless a tool sets `strict: true`; the schemas were already written for
+  strict mode (every field present, optional ones nullable). Fixed by marking both tools
+  strict, with a unit test. Afterwards: 0 validation errors in 15 repeats of the style cases,
+  and 48/48 locally. Remaining tool errors in that run were the model's own SQL mistakes,
+  which it corrected, and the intended ambiguity error for "Silva".

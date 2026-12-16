@@ -91,8 +91,11 @@ export function makeTools(context: ToolContext) {
   const { scope, tournaments } = context;
   const inScope = tournamentsInScope(scope, tournaments);
 
+  // strict: OpenAI guarantees inputs match the schema (every field present, nullable when
+  // optional). The SDK leaves it off by default, and the model then sometimes omits fields.
   return {
     queryStats: tool({
+      strict: true,
       description: `Run ONE read-only PostgreSQL SELECT for exact numbers, rankings, comparisons and filters. At most ${MAX_ROWS} rows are returned.\n\n${schemaDescription(context)}`,
       inputSchema: z.object({
         sql: z.string().describe("A single SELECT (or WITH ... SELECT) statement. No semicolons or comments."),
@@ -101,6 +104,7 @@ export function makeTools(context: ToolContext) {
     }),
 
     findSimilarPlayers: tool({
+      strict: true,
       description: `Find players by playing STYLE using vector similarity over text profiles. Use for "players like X" and style requests ("a ball-playing centre-back"). It returns a style shortlist, not a ranking: use queryStats for exact numbers.
 
 Searches ${scope.label} only. Profiles exist for players with at least 180 minutes in a tournament. Each profile ranks the player's per-90 stats against the same position group IN THE SAME TOURNAMENT, using only these phrases (high / low):
