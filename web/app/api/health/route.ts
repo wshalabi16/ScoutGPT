@@ -15,7 +15,7 @@ export async function GET() {
       status: "ok",
       ...info,
       has_events: hasEvents,
-      tournaments: tournaments.map((t) => ({ key: t.key, label: t.label, matches: t.matches })),
+      tournaments: tournaments.map((t) => ({ key: t.key, label: t.label, gender: t.gender, matches: t.matches })),
     });
   } catch (err) {
     return Response.json(

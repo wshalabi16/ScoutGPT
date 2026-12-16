@@ -31,8 +31,14 @@ export type SimilarPlayersResult = {
   reference: (Omit<SimilarPlayer, "similarity"> & { choice: ReferenceChoice }) | null;
   positions: string[] | null;
   players: SimilarPlayer[];
+  /** Set when results come from other tournaments than the reference profile; the model should pass it on. */
+  note: string | null;
   durationMs: number;
 };
+
+export const CROSS_TOURNAMENT_NOTE =
+  "Profiles rank players against their own tournament's peers, so these matches have a similar style relative to " +
+  "their tournament, not the same level, and say nothing about improvement or decline. Tell the user this.";
 
 export class PlayerLookupError extends Error {}
 
@@ -59,12 +65,14 @@ const joins = (tx: Tx) => tx`
 async function findPerson(tx: Tx, name: string, scope: Scope, signal?: AbortSignal) {
   // Literal name fragment, accent-insensitive; LIKE wildcards in the input are escaped.
   const pattern = `%${name.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
-  const people = await cancellableQuery(tx<{ player_id: number; name: string }[]>`
-    SELECT p.player_id, p.player_name AS name
+  const people = await cancellableQuery(tx<{ player_id: number; name: string; nickname: string | null }[]>`
+    SELECT p.player_id, p.player_name AS name, p.nickname
     FROM players p
-    WHERE unaccent(p.player_name) ILIKE unaccent(${pattern})
+    WHERE (unaccent(p.player_name) ILIKE unaccent(${pattern})
+           OR unaccent(COALESCE(p.nickname, '')) ILIKE unaccent(${pattern}))
       AND EXISTS (SELECT 1 FROM player_profiles pp WHERE pp.player_id = p.player_id)
-    ORDER BY lower(unaccent(p.player_name)) = lower(unaccent(${name})) DESC, p.player_name
+    ORDER BY (lower(unaccent(p.player_name)) = lower(unaccent(${name}))
+              OR lower(unaccent(COALESCE(p.nickname, ''))) = lower(unaccent(${name}))) DESC, p.player_name
     LIMIT 11
   `, signal);
   if (people.length === 0) {
@@ -72,7 +80,8 @@ async function findPerson(tx: Tx, name: string, scope: Scope, signal?: AbortSign
       `No player matching "${name}" has a style profile in ${scope.label}. Profiles need at least 180 minutes in a tournament.`,
     );
   }
-  const exact = people.filter((r) => r.name.localeCompare(name, undefined, { sensitivity: "base" }) === 0);
+  const exact = people.filter((r) => [r.name, r.nickname].some((alias) =>
+    alias?.localeCompare(name, undefined, { sensitivity: "base" }) === 0));
   const matches = exact.length ? exact : people;
   if (matches.length > 1) {
     throw new PlayerLookupError(
@@ -178,6 +187,7 @@ export async function findSimilarPlayers(input: {
     reference,
     positions,
     players: players.map((p) => ({ ...p, similarity: Math.round(p.similarity * 1000) / 1000 })),
+    note: reference && players.some((p) => p.tournament !== reference.tournament) ? CROSS_TOURNAMENT_NOTE : null,
     durationMs: Date.now() - started,
   };
 }

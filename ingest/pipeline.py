@@ -14,6 +14,7 @@ statsbombpy.sb.events() returns a flattened DataFrame:
 Usage as a CLI:
   python pipeline.py --competition_id 43 --season_id 3   # one tournament (2018 World Cup)
   python pipeline.py --all --gender male                 # every men's tournament in TOURNAMENTS
+  python pipeline.py --all --reaggregate                 # rebuild stats + profiles from stored events
 """
 
 import argparse
@@ -299,6 +300,27 @@ def load_events_for_match(conn: psycopg.Connection, match_id: int):
     conn.commit()
 
 
+def load_player_nicknames(conn: psycopg.Connection, match_id: int):
+    """Store StatsBomb's football names (e.g. Pedri) alongside canonical player names.
+
+    Lineups include unused substitutes too; update existing players only, so this
+    does not create appearances or change the population of the statistics tables.
+    """
+    rows = []
+    for lineup in sb.lineups(match_id=match_id).values():
+        for _, player in lineup.iterrows():
+            nickname = _nan_to_none(player.get("player_nickname"))
+            player_id = _nan_to_none(player.get("player_id"))
+            if isinstance(nickname, str) and nickname.strip() and player_id is not None:
+                rows.append((nickname.strip(), int(player_id), nickname.strip()))
+    with conn.cursor() as cur:
+        cur.executemany(
+            "UPDATE players SET nickname = %s WHERE player_id = %s AND nickname IS DISTINCT FROM %s",
+            rows,
+        )
+    conn.commit()
+
+
 def _upsert_minutes(cur, competition_id: int, season_id: int):
     """
     Create a player_match_stats row for every appearance (from lineups and
@@ -430,9 +452,12 @@ def aggregate_player_stats(conn: psycopg.Connection, competition_id: int, season
                       AND (e.extra->>'pass_outcome') IS NULL
                 ) AS passes_completed,
 
+                -- Key passes lead directly to a shot. StatsBomb flags passes before a goal
+                -- as goal assists and passes before other shots as shot assists, never both.
                 COUNT(*) FILTER (
                     WHERE e.type = 'Pass'
-                      AND e.extra->>'pass_shot_assist' = 'true'
+                      AND (e.extra->>'pass_shot_assist' = 'true'
+                           OR e.extra->>'pass_goal_assist' = 'true')
                 ) AS key_passes,
 
                 COUNT(*) FILTER (WHERE e.type = 'Dribble') AS dribbles_attempted,
@@ -532,7 +557,8 @@ def aggregate_player_stats(conn: psycopg.Connection, competition_id: int, season
                 m.competition_id,
                 m.season_id,
                 pms.team_id,
-                COUNT(DISTINCT pms.match_id)     AS matches_played,
+                -- A bench booking creates a 0-minute row for a player who never came on.
+                COUNT(DISTINCT pms.match_id) FILTER (WHERE pms.minutes_played > 0) AS matches_played,
                 SUM(pms.minutes_played)          AS minutes_played,
                 SUM(pms.shots)                   AS shots,
                 SUM(pms.shots_on_target)         AS shots_on_target,
@@ -624,7 +650,10 @@ def run_ingest(
     season_id: int,
     embed: bool = True,
     max_matches: int | None = None,
+    reaggregate: bool = False,
 ) -> dict:
+    """Loads one tournament. With reaggregate, events already in the database are reused
+    (no event download), e.g. after a stat definition changes. Metadata and minutes are refreshed."""
     print("Connecting to database…")
     conn = get_conn()
     status_started = False
@@ -642,12 +671,19 @@ def run_ingest(
             matches = matches[:max_matches]
             print(f"  Limiting event load to {len(matches)} match(es).")
 
-        print("Loading events (this takes a few minutes)…")
-        for m in tqdm(matches):
-            load_events_for_match(conn, m["match_id"])
+        if reaggregate:
+            print("Reusing events already in the database.")
+        else:
+            print("Loading events (this takes a few minutes)…")
+            for m in tqdm(matches):
+                load_events_for_match(conn, m["match_id"])
 
         print("Aggregating player stats…")
         aggregate_player_stats(conn, competition_id, season_id)
+
+        print("Loading player nicknames from lineups…")
+        for m in tqdm(matches):
+            load_player_nicknames(conn, m["match_id"])
 
         if embed:
             from embeddings import generate_profiles_and_embed
@@ -722,6 +758,8 @@ if __name__ == "__main__":
     parser.add_argument("--gender", choices=["male", "female"])
     parser.add_argument("--no-embed", action="store_true")
     parser.add_argument("--max-matches", type=int, default=None)
+    parser.add_argument("--reaggregate", action="store_true",
+                        help="rebuild stats and profiles from events already loaded, without downloading them")
     args = parser.parse_args()
 
     if args.all:
@@ -733,4 +771,5 @@ if __name__ == "__main__":
 
     for competition_id, season_id in targets:
         print(f"\n=== {competition_id}/{season_id} ===")
-        run_ingest(competition_id, season_id, embed=not args.no_embed, max_matches=args.max_matches)
+        run_ingest(competition_id, season_id, embed=not args.no_embed, max_matches=args.max_matches,
+                   reaggregate=args.reaggregate)

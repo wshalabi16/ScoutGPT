@@ -1,0 +1,429 @@
+{
+  "kane-goals-wc2018": [
+    {
+      "spec": {
+        "type": "PlayerStat",
+        "tournament": "43:3",
+        "player": "Harry Kane",
+        "stat": "goals"
+      },
+      "numbers": [
+        6
+      ],
+      "names": [],
+      "says": "Harry Kane goals at FIFA World Cup 2018 = 6"
+    }
+  ],
+  "top-scorer-wc2022": [
+    {
+      "spec": {
+        "type": "Leader",
+        "tournament": "43:106",
+        "stat": "goals"
+      },
+      "numbers": [
+        8
+      ],
+      "names": [
+        "Kylian Mbappé Lottin"
+      ],
+      "says": "most goals at FIFA World Cup 2022: 8 by Kylian Mbappé Lottin"
+    }
+  ],
+  "top-scorers-euro2020": [
+    {
+      "spec": {
+        "type": "Leader",
+        "tournament": "55:43",
+        "stat": "goals"
+      },
+      "numbers": [
+        5
+      ],
+      "names": [
+        "Cristiano Ronaldo dos Santos Aveiro",
+        "Patrik Schick"
+      ],
+      "says": "most goals at UEFA Euro 2020: 5 by Cristiano Ronaldo dos Santos Aveiro, Patrik Schick"
+    }
+  ],
+  "top-scorer-afcon2023": [
+    {
+      "spec": {
+        "type": "Leader",
+        "tournament": "1267:107",
+        "stat": "goals"
+      },
+      "numbers": [
+        5
+      ],
+      "names": [
+        "Emilio Nsue López"
+      ],
+      "says": "most goals at African Cup of Nations 2023: 5 by Emilio Nsue López"
+    }
+  ],
+  "top-scorers-euro2024": [
+    {
+      "spec": {
+        "type": "Leader",
+        "tournament": "55:282",
+        "stat": "goals"
+      },
+      "numbers": [
+        3
+      ],
+      "names": [
+        "Cody Mathès Gakpo",
+        "Daniel Olmo Carvajal",
+        "Georges Mikautadze",
+        "Harry Kane",
+        "Ivan Schranz",
+        "Jamal Musiala"
+      ],
+      "says": "most goals at UEFA Euro 2024: 3 by Cody Mathès Gakpo, Daniel Olmo Carvajal, Georges Mikautadze, Harry Kane, Ivan Schranz, Jamal Musiala"
+    }
+  ],
+  "top-scorer-copa2024": [
+    {
+      "spec": {
+        "type": "Leader",
+        "tournament": "223:282",
+        "stat": "goals"
+      },
+      "numbers": [
+        5
+      ],
+      "names": [
+        "Lautaro Javier Martínez"
+      ],
+      "says": "most goals at Copa America 2024: 5 by Lautaro Javier Martínez"
+    }
+  ],
+  "messi-xg-wc2022": [
+    {
+      "spec": {
+        "type": "PlayerStat",
+        "tournament": "43:106",
+        "player": "Lionel Andrés Messi Cuccittini",
+        "stat": "xg"
+      },
+      "numbers": [
+        6.03
+      ],
+      "names": [],
+      "says": "Lionel Andrés Messi Cuccittini xg at FIFA World Cup 2022 = 6.03"
+    }
+  ],
+  "rodri-passes-euro2024": [
+    {
+      "spec": {
+        "type": "PlayerStat",
+        "tournament": "55:282",
+        "player": "Rodrigo Hernández Cascante",
+        "stat": "passes_completed"
+      },
+      "numbers": [
+        411
+      ],
+      "names": [],
+      "says": "Rodrigo Hernández Cascante passes_completed at UEFA Euro 2024 = 411"
+    }
+  ],
+  "modric-key-passes-wc2018": [
+    {
+      "spec": {
+        "type": "PlayerStat",
+        "tournament": "43:3",
+        "player": "Luka Modrić",
+        "stat": "key_passes"
+      },
+      "numbers": [
+        18
+      ],
+      "names": [],
+      "says": "Luka Modrić key_passes at FIFA World Cup 2018 = 18"
+    }
+  ],
+  "most-shots-wc2018": [
+    {
+      "spec": {
+        "type": "Leader",
+        "tournament": "43:3",
+        "stat": "shots"
+      },
+      "numbers": [
+        27
+      ],
+      "names": [
+        "Neymar da Silva Santos Junior"
+      ],
+      "says": "most shots at FIFA World Cup 2018: 27 by Neymar da Silva Santos Junior"
+    }
+  ],
+  "schick-matches-euro2024": [
+    {
+      "spec": {
+        "type": "PlayerMatches",
+        "tournament": "55:282",
+        "player": "Patrik Schick"
+      },
+      "numbers": [
+        2
+      ],
+      "names": [],
+      "says": "Patrik Schick played 2 matches at UEFA Euro 2024"
+    }
+  ],
+  "spain-goals-euro2024": [
+    {
+      "spec": {
+        "type": "TeamGoals",
+        "tournament": "55:282",
+        "team": "Spain",
+        "conceded": false
+      },
+      "numbers": [
+        15
+      ],
+      "names": [],
+      "says": "Spain scored 15 at UEFA Euro 2024"
+    }
+  ],
+  "argentina-conceded-copa2024": [
+    {
+      "spec": {
+        "type": "TeamGoals",
+        "tournament": "223:282",
+        "team": "Argentina",
+        "conceded": true
+      },
+      "numbers": [
+        1
+      ],
+      "names": [],
+      "says": "Argentina conceded 1 at Copa America 2024"
+    }
+  ],
+  "ivory-coast-matches-afcon2023": [
+    {
+      "spec": {
+        "type": "TeamMatches",
+        "tournament": "1267:107",
+        "team": "Côte d'Ivoire"
+      },
+      "numbers": [
+        7
+      ],
+      "names": [],
+      "says": "Côte d'Ivoire played 7 matches at African Cup of Nations 2023"
+    }
+  ],
+  "final-score-wc2022": [
+    {
+      "spec": {
+        "type": "MatchScore",
+        "tournament": "43:106",
+        "team": "Argentina",
+        "opponent": "France"
+      },
+      "numbers": [
+        3,
+        3
+      ],
+      "names": [],
+      "says": "Argentina 3-3 France at FIFA World Cup 2022"
+    }
+  ],
+  "kane-goals-per-tournament": [
+    {
+      "spec": {
+        "type": "PlayerStat",
+        "tournament": "43:3",
+        "player": "Harry Kane",
+        "stat": "goals"
+      },
+      "numbers": [
+        6
+      ],
+      "names": [],
+      "says": "Harry Kane goals at FIFA World Cup 2018 = 6"
+    },
+    {
+      "spec": {
+        "type": "PlayerStat",
+        "tournament": "55:43",
+        "player": "Harry Kane",
+        "stat": "goals"
+      },
+      "numbers": [
+        4
+      ],
+      "names": [],
+      "says": "Harry Kane goals at UEFA Euro 2020 = 4"
+    },
+    {
+      "spec": {
+        "type": "PlayerStat",
+        "tournament": "43:106",
+        "player": "Harry Kane",
+        "stat": "goals"
+      },
+      "numbers": [
+        2
+      ],
+      "names": [],
+      "says": "Harry Kane goals at FIFA World Cup 2022 = 2"
+    },
+    {
+      "spec": {
+        "type": "PlayerStat",
+        "tournament": "55:282",
+        "player": "Harry Kane",
+        "stat": "goals"
+      },
+      "numbers": [
+        3
+      ],
+      "names": [],
+      "says": "Harry Kane goals at UEFA Euro 2024 = 3"
+    }
+  ],
+  "highest-scoring-tournament": [
+    {
+      "spec": {
+        "type": "TournamentGoals",
+        "tournament": "43:106"
+      },
+      "numbers": [
+        172
+      ],
+      "names": [],
+      "says": "172 goals at FIFA World Cup 2022"
+    }
+  ],
+  "top-scorers-wwc2019": [
+    {
+      "spec": {
+        "type": "Leader",
+        "tournament": "72:30",
+        "stat": "goals"
+      },
+      "numbers": [
+        6
+      ],
+      "names": [
+        "Alexandra Morgan Carrasco",
+        "Ellen White",
+        "Megan Anna Rapinoe"
+      ],
+      "says": "most goals at Women's World Cup 2019: 6 by Alexandra Morgan Carrasco, Ellen White, Megan Anna Rapinoe"
+    }
+  ],
+  "top-scorers-weuro2022": [
+    {
+      "spec": {
+        "type": "Leader",
+        "tournament": "53:106",
+        "stat": "goals"
+      },
+      "numbers": [
+        6
+      ],
+      "names": [
+        "Alexandra Popp",
+        "Bethany Mead"
+      ],
+      "says": "most goals at UEFA Women's Euro 2022: 6 by Alexandra Popp, Bethany Mead"
+    }
+  ],
+  "top-scorer-wwc2023": [
+    {
+      "spec": {
+        "type": "Leader",
+        "tournament": "72:107",
+        "stat": "goals"
+      },
+      "numbers": [
+        5
+      ],
+      "names": [
+        "Hinata Miyazawa"
+      ],
+      "says": "most goals at Women's World Cup 2023: 5 by Hinata Miyazawa"
+    }
+  ],
+  "top-scorer-weuro2025": [
+    {
+      "spec": {
+        "type": "Leader",
+        "tournament": "53:315",
+        "stat": "goals"
+      },
+      "numbers": [
+        4
+      ],
+      "names": [
+        "Esther Gonzalez Rodríguez"
+      ],
+      "says": "most goals at UEFA Women's Euro 2025: 4 by Esther Gonzalez Rodríguez"
+    }
+  ],
+  "england-goals-weuro2022": [
+    {
+      "spec": {
+        "type": "TeamGoals",
+        "tournament": "53:106",
+        "team": "England Women's",
+        "conceded": false
+      },
+      "numbers": [
+        22
+      ],
+      "names": [],
+      "says": "England Women's scored 22 at UEFA Women's Euro 2022"
+    }
+  ],
+  "finland-matches-weuro2022": [
+    {
+      "spec": {
+        "type": "TeamMatches",
+        "tournament": "53:106",
+        "team": "WNT Finland"
+      },
+      "numbers": [
+        3
+      ],
+      "names": [],
+      "says": "WNT Finland played 3 matches at UEFA Women's Euro 2022"
+    }
+  ],
+  "route-compare-two-players": [
+    {
+      "spec": {
+        "type": "PlayerStat",
+        "tournament": "43:106",
+        "player": "Kylian Mbappé Lottin",
+        "stat": "goals"
+      },
+      "numbers": [
+        8
+      ],
+      "names": [],
+      "says": "Kylian Mbappé Lottin goals at FIFA World Cup 2022 = 8"
+    },
+    {
+      "spec": {
+        "type": "PlayerStat",
+        "tournament": "43:106",
+        "player": "Harry Kane",
+        "stat": "goals"
+      },
+      "numbers": [
+        2
+      ],
+      "names": [],
+      "says": "Harry Kane goals at FIFA World Cup 2022 = 2"
+    }
+  ]
+}

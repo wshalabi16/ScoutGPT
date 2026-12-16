@@ -1,0 +1,36 @@
+name: Load the data snapshot
+description: >
+  Builds the database from db/schema.sql without the raw events table (as deployed), then
+  restores the snapshot attached to the given GitHub Release (made by db/export_snapshot.sh).
+
+inputs:
+  tag:
+    description: Release tag holding scoutgpt-data.dump
+    required: true
+  postgres-container:
+    description: ID of the pgvector service container; its PostgreSQL clients match the server
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Download snapshot
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        SNAPSHOT_TAG: ${{ inputs.tag }}
+      run: |
+        gh release download "$SNAPSHOT_TAG" --pattern scoutgpt-data.dump --dir "$RUNNER_TEMP"
+        # The expected digest is reviewed in Git, not downloaded alongside a mutable asset.
+        (cd "$RUNNER_TEMP" && sha256sum --check "$GITHUB_WORKSPACE/db/snapshot.sha256")
+
+    - name: Create schema and restore data
+      shell: bash
+      env:
+        PG_CONTAINER: ${{ inputs.postgres-container }}
+      run: |
+        docker exec -i "$PG_CONTAINER" psql -U scout -d scoutgpt -v ON_ERROR_STOP=1 -q < db/schema.sql
+        docker exec "$PG_CONTAINER" psql -U scout -d scoutgpt -v ON_ERROR_STOP=1 -c "DROP TABLE events"
+        # The owner is a superuser here, so row-level security and foreign keys do not get in the way.
+        docker exec -i "$PG_CONTAINER" pg_restore -U scout --data-only --disable-triggers --exit-on-error -d scoutgpt < "$RUNNER_TEMP/scoutgpt-data.dump"
+        docker exec "$PG_CONTAINER" psql -U scout -d scoutgpt -v ON_ERROR_STOP=1 -c "SELECT label, matches FROM tournaments ORDER BY last_match_date"

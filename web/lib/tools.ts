@@ -41,9 +41,13 @@ Tables:
   primary_position (StatsBomb name, e.g. 'Left Center Back'),
   position_group (one of: ${POSITION_GROUPS.join(", ")}).
 - player_match_stats: one row per player per match: player_id, match_id, team_id, minutes_played and the same counting stats (no position columns).
+  These are event/appearance records, not squad lists. A zero-minute row may be a bench booking; neither it nor an absent row establishes injury, unavailability or a missed match.
 - tournaments: competition_id, season_id, label (e.g. 'FIFA World Cup 2022'), gender, matches, first_match_date, last_match_date.
-- players: player_id, player_name (full names with accents, e.g. 'Lionel Andrés Messi Cuccittini', 'Luka Modrić'). nickname and country are always NULL; use teams for nationality.
-- teams: team_id, team_name (national teams, e.g. 'France', 'South Korea').
+- players: player_id, player_name (full names with accents), nickname (football name when supplied, e.g. 'Pedri', 'Rodri').
+  country is NULL; use teams for the national team.
+- teams: team_id, team_name (national teams as StatsBomb names them). Women's teams carry a suffix or prefix
+  ('England Women''s', 'Scotland W', 'WNT Finland'), and some use official names: 'Côte d''Ivoire' (Ivory Coast),
+  'Congo DR', 'Korea Republic', 'China PR', 'Czech Republic', 'Turkey', 'Cape Verde Islands'.
 - matches: match_id, competition_id, season_id, match_date, home_team_id, away_team_id, home_score, away_score (excl. shootouts),
   stage (values in scope: ${stages.map((s) => `'${s}'`).join(", ")}).${hasEvents ? `
 - events: raw StatsBomb events. Use only when the stats tables cannot answer, and always filter by match_id or player_id.
@@ -51,10 +55,17 @@ Tables:
   location_x, location_y (120x80 pitch, attacking toward x = 120), extra JSONB (e.g. extra->>'shot_outcome').` : ""}
 
 Rules:
-- Find players by name with unaccent(p.player_name) ILIKE unaccent('%surname%').
+- Find players using (unaccent(p.player_name) ILIKE unaccent('%name%') OR unaccent(COALESCE(p.nickname, '')) ILIKE unaccent('%name%')).
+  Match teams the same way with a
+  distinctive part of the name (unaccent(t.team_name) ILIKE unaccent('%ivoire%')). Never compare team names with =.
+  Escape a quote inside a string literal by doubling it ('Côte d''Ivoire').
+- If a name lookup returns no rows, list the names in scope (e.g. SELECT team_name FROM teams) and retry before
+  telling the user it is not in the data.
 - Per 90: stat * 90.0 / NULLIF(minutes_played, 0). When ranking per-90 or percentage stats, require a sample
   (e.g. minutes_played >= 180, passes_attempted >= 50 for pass accuracy) and state the threshold in your answer.
 - Pass completion % = 100.0 * passes_completed / NULLIF(passes_attempted, 0). Round with ROUND(x::numeric, 2).
+- Goals in a match, by a team or in a tournament: sum matches.home_score / away_score. Do not count goals from events,
+  which also contain penalty shootouts (period 5) and are much slower.
 - Filter the eight broad roles using position_group, e.g. position_group = 'Centre-back'.
   primary_position contains raw StatsBomb labels such as 'Left Center Back', not the broad role names.
 - Return names (join players/teams), not just IDs. Never select player_profiles.embedding.

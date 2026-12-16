@@ -17,6 +17,12 @@ ingest/__pycache__/
 
 # Data (don't commit StatsBomb JSONs)
 data/
+*.dump
+*.dump.tmp
+
+# Evals: raw-data cache and per-run results (ground_truth.json and failure-log.md are committed)
+evals/.cache/
+evals/results/
 
 # OS
 .DS_Store

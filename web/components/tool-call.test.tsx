@@ -18,7 +18,7 @@ describe("tool cards", () => {
       input: { description: "presses intensely", similarTo: null, referenceTournament: null, resultTournaments: null, positions: ["Striker"], limit: 5 },
       output: {
         mode: "description", query: "presses intensely", scope: "All men's tournaments", reference: null,
-        positions: ["Striker"], durationMs: 123,
+        positions: ["Striker"], note: null, durationMs: 123,
         players: [{
           name: "Player", team: "Team", position: "Striker", minutes: 250, tournament: "FIFA World Cup 2022",
           similarity: 0.6, profile: "Presses opponents intensely.",

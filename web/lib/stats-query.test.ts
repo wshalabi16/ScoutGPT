@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import sql, { POOL_SIZE, withScope } from "./db";
 import { checkSql, MAX_ROWS, QueryRejected, runStatsQuery } from "./stats-query";
+import { hasEventsTable } from "./tournaments";
 
 describe("checkSql", () => {
   it.each([
@@ -63,6 +64,8 @@ describe("checkSql", () => {
 // Opt in with SCOUTGPT_TEST_DATABASE_URL (any value), as for the Python tests. These
 // connect through lib/db, i.e. as the read-only role the chat tool uses.
 const withDb = process.env.SCOUTGPT_TEST_DATABASE_URL ? describe : describe.skip;
+// Deployments and the CI snapshot have no raw events table.
+const hasEvents = process.env.SCOUTGPT_TEST_DATABASE_URL ? await hasEventsTable() : false;
 
 const WC2018 = "43:3";
 const WC2022 = "43:106";
@@ -72,7 +75,7 @@ afterAll(() => sql.end());
 
 withDb("runStatsQuery against PostgreSQL", () => {
   it("caps results and reports truncation", async () => {
-    const result = await runStatsQuery("SELECT event_id FROM events", WC2018);
+    const result = await runStatsQuery("SELECT player_id FROM player_match_stats", WC2018);
     expect(result.rowCount).toBe(MAX_ROWS);
     expect(result.truncated).toBe(true);
   });
@@ -128,7 +131,7 @@ withDb("tournament scope is enforced by the database", () => {
     },
   );
 
-  it.each(["player_match_stats", "events"])("%s hides other tournaments' matches", async (table) => {
+  it.each(["player_match_stats", ...(hasEvents ? ["events"] : [])])("%s hides other tournaments' matches", async (table) => {
     const query = `SELECT COUNT(*)::int AS n FROM ${table} WHERE match_id = ${BRAZIL_BELGIUM_2018}`;
     expect(await one(query, WC2022)).toEqual({ n: 0 });
     expect((await one(query, WC2018)).n).toBeGreaterThan(0);

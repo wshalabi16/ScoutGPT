@@ -100,6 +100,9 @@ describe("POST /api/chat", () => {
     const req = request({ messages, scope });
     expect((await POST(req)).status).toBe(200);
     expect(mocks.streamText).toHaveBeenCalledWith(expect.objectContaining({ abortSignal: req.signal }));
+    expect(mocks.streamText).toHaveBeenCalledWith(expect.objectContaining({
+      temperature: 0, providerOptions: { openai: { reasoningEffort: "none" } },
+    }));
     expect(mocks.convertToModelMessages).toHaveBeenCalledWith(messages,
       expect.objectContaining({ ignoreIncompleteToolCalls: true }));
   });

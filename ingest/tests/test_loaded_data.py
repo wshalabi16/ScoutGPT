@@ -16,7 +16,6 @@ pytestmark = pytest.mark.skipif(not URL, reason="Set SCOUTGPT_TEST_DATABASE_URL 
 MINUTES_TOLERANCE = 0.1
 
 # Top scorers (goals excl. own goals and shootouts) as published for each tournament.
-# Women's Euro 2025 is deliberately absent until checked against official records.
 KNOWN_TOP_SCORERS = {
     "43:3": (6, ["Kane"]),
     "55:43": (5, ["Cristiano Ronaldo", "Schick"]),
@@ -27,6 +26,7 @@ KNOWN_TOP_SCORERS = {
     "72:30": (6, ["White", "Morgan", "Rapinoe"]),
     "53:106": (6, ["Mead", "Popp"]),
     "72:107": (5, ["Miyazawa"]),
+    "53:315": (4, ["Esther"]),  # Golden Boot; also matches evals/truth.py on the raw data
 }
 
 
@@ -55,6 +55,17 @@ def tournaments(db):
     return rows
 
 
+@pytest.fixture(scope="module")
+def events(db):
+    """Checks that recompute from raw events skip on deployments and the CI snapshot, which have none."""
+    with db.cursor() as cur:
+        cur.execute("SELECT to_regclass('public.events') IS NOT NULL")
+        present = cur.fetchone()[0]
+    db.commit()
+    if not present:
+        pytest.skip("No raw events table (snapshot or deployment database).")
+
+
 def check_each(tournaments, check):
     failures = [f"{label}: {problem}" for key, c, s, label in tournaments if (problem := check(key, c, s))]
     assert not failures, "\n".join(failures)
@@ -69,6 +80,7 @@ def test_load_status_complete(db, tournaments):
     check_each(tournaments, check)
 
 
+@pytest.mark.usefixtures("events")
 def test_goals_reconcile_with_final_scores(db, tournaments):
     def check(key, c, s):
         (scores, own_goals, credited), = query(db, key, """
@@ -81,6 +93,7 @@ def test_goals_reconcile_with_final_scores(db, tournaments):
     check_each(tournaments, check)
 
 
+@pytest.mark.usefixtures("events")
 def test_team_minutes_match_eleven_players_minus_dismissals(db, tournaments):
     # Independent of minutes.py: match length from per-period timestamps, minus the time each
     # team played short after a red card or a permanent injury exit (no later 'Player On').
@@ -147,6 +160,20 @@ def test_team_minutes_match_eleven_players_minus_dismissals(db, tournaments):
     def check(key, c, s):
         bad = query(db, key, sql, {"c": c, "s": s, "tol": MINUTES_TOLERANCE})
         return None if not bad else f"{len(bad)} team-matches off (match, team, expected, actual): {bad[:5]}"
+    check_each(tournaments, check)
+
+
+def test_matches_played_counts_only_matches_on_the_pitch(db, tournaments):
+    # A bench booking creates a 0-minute match row; it must not count as a match played.
+    def check(key, c, s):
+        (wrong,), = query(db, key, """
+            SELECT COUNT(*) FROM player_tournament_stats s
+            WHERE s.competition_id = %(c)s AND s.season_id = %(s)s
+              AND s.matches_played <> (
+                  SELECT COUNT(*) FROM player_match_stats pms JOIN matches m USING (match_id)
+                  WHERE pms.player_id = s.player_id AND m.competition_id = %(c)s AND m.season_id = %(s)s
+                    AND pms.minutes_played > 0)""", {"c": c, "s": s})
+        return None if wrong == 0 else f"{wrong} players with matches_played including 0-minute matches"
     check_each(tournaments, check)
 
 
